@@ -252,7 +252,7 @@ export function RecipeOverlap({
                     {recipe.trustedValuedCount}/{recipe.totalLegs} trusted valued{recipe.untrustedPricedCount ? ` · ${recipe.untrustedPricedCount} untrusted` : ""}
                   </Badge>
                   <Badge tone="neutral">asOfBlock · {recipe.asOfBlock?.toLocaleString("en-US") ?? "unavailable"}</Badge>
-                  <Badge tone="neutral">usdAt · {formatDateTime(recipe.usdAtMin)} — {formatDateTime(recipe.usdAtMax)}</Badge>
+                  <Badge tone="neutral">usdAt · {formatDateTime(recipe.usdAtMin)} to {formatDateTime(recipe.usdAtMax)}</Badge>
                   <Badge tone="neutral">
                     trusted holdings · {formatUsd(recipe.trustedTotalUsdExact)}
                   </Badge>

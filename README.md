@@ -1,36 +1,94 @@
-# Ziz — Composite Flow & Recipe Intelligence
+# Ziz | Composite Flow & Recipe Intelligence
 
-Read-only analytics & flow reconciliation dashboard untuk **Montra Holidays Track 03: Composites** pada jaringan **Elysium (Chain ID `99901`)**.
+Read-only analytics, flow reconciliation, and on-chain verification dashboard built for **Montra Holidays Track 03: Composites** on **Elysium (Chain ID `99901`)**.
 
-Live deployment: **https://ziz-montra.vercel.app**
+- **Live App:** https://ziz-montra.vercel.app
+- **Repository:** https://github.com/kangmochi/ziz-montra
+- **Mode:** 100% read-only (live Montra public API + direct Elysium RPC, no wallet connection required)
 
-Ziz berfokus pada tiga sudut analitik lintas-composite dengan transparansi kualitas data penuh:
-1. **Feed Flow Reconciliation & NAV Race (`Flow & Pulse`)**: Memeriksa identitas akuntansi feed (`Σ(minted - redeemed) - Δsupply = residual`) pada jendela `30d` (bucket 4 jam) secara terpisah dari volume secondary (`volumeHype`), dengan toggle **Trusted only** pada NAV Race agar bucket `trusted=false` tidak tampil seperti observasi trusted.
-2. **Address-Joined Recipe Overlap & Aggregate Holdings Look-Through (`Recipe & Overlap`)**: Matriks irisan **core directory legs (`legs[]`)** lintas 51+ composite berdasarkan alamat kontrak lowercase (default filter `sharedCount ≥ 2`, disambiguasi simbol duplikat), dilengkapi **Aggregate Contract Holdings Look-Through** (aritmetika rasional exact atas harga API *display-only*, memisahkan leg `trusted` vs `untrusted`, tanpa double-count `rewardsInside`) dan perbandingan 2–4 flagship side-by-side.
-3. **Pool vs Other Holders Supply Split (`Markets & Supply`)**: Memisahkan distribusi supply antara Uniswap v4 pools (sekitar ~96%–99% pada snapshot 22 Des 2026), `Locked / Dead`, `Creator`, dan `Other holders` (sesuai label API Montra), menampilkan `unaccountedWei` dan strict dust (`< 0.001 share`), direktori penuh, serta read-only Wallet Exposure Lookup (`Held now` vs `Created`).
+## Why Ziz exists
 
-Setiap tampilan disertai **Snapshot Provenance & Live RPC Rail** (`API mixed snapshot`, tidak dipersist antar-reload) plus verifikasi read-only langsung ke Elysium `99901` RPC.
+Montra composites bundle multi-token portfolios into single in-kind ERC-20 tokens. Inspecting composites one page at a time makes three real questions hard to answer cleanly:
+
+1. **Are primary share flows actually consistent, and which historical observations are trusted?**
+2. **Which composites silently overlap on the same underlying contract addresses, and what are their aggregate contract holdings?**
+3. **How much of each composite's supply sits in Uniswap v4 pools vs locked, creator, and other holders?**
+
+Ziz brings all three views into one read-only terminal with strict data-honesty guardrails and live Elysium `99901` RPC verification on every refresh.
+
+## What Ziz shows (Three Core Views + Provenance Rail)
+
+1. **Flow & Pulse (`Primary Flow Reconciliation`, `Flagship Normalized NAV Race`, `Secondary Volume`):**
+   - Dynamically ranks eligible liquid flagships from `/api/composites/config` (`minPoolDepthHype`, `value.trusted === true`, `barred !== true`) instead of hardcoding addresses.
+   - Reconciles the 30-day (4-hour bucket) primary flow identity `sum(minted - redeemed) - delta(supply) = residual` in exact `BigInt` arithmetic, strictly separated from secondary Uniswap v4 volume (`volumeHype`).
+   - Surfaces untrusted buckets explicitly (`isTrustedConsistent` vs arithmetic `isConsistent`) and defaults the Normalized NAV Race to **Trusted only** (`no forward-fill` on observed nulls) so untrusted buckets such as BEDROCK's historical gaps are never disguised as clean observations.
+2. **Recipe & Overlap (`Address-Joined Overlap Matrix`, `Top Pairs Strip`, `Aggregate Contract Holdings Look-Through`, `Side-by-Side Compare`):**
+   - Joins **core directory legs (`legs[]`)** strictly by lowercase contract address across all 51+ live composites, disambiguating colliding symbols and applying the `sharedCount >= 2` filter consistently across both the matrix and the top-pairs strip.
+   - Computes **Aggregate Contract Holdings Look-Through** via exact rational decimal arithmetic over display-only API prices, separating `trustedTotalUsd` (`trustedValuedCount`) from `untrustedTotalUsd` (`untrustedPricedCount`), excluding unpriced legs rather than zero-filling, and never double-counting `rewardsInside`.
+   - Compares 2 to 4 flagships side-by-side on shared legs, pool depth, and holders.
+3. **Markets & Supply (`Pool vs Other Holders Supply Split`, `Full Composite Directory`, `Read-Only Wallet Exposure Lookup`):**
+   - Breaks down supply using Montra API holder labels into `Pool` (Uniswap v4 pools), `Locked / Dead`, `Creator`, and `Other holders`, exposing signed `unaccountedWei` and strict dust (`balanceWei < 1e15`, i.e. `< 0.001 share`) without hiding balances.
+   - Lists every composite in the live directory with eligibility status (`Eligible`, `Low depth`, `Untrusted`, `Barred`, `No pool`).
+   - Lets anyone paste any `0x` address (or inspect Montra's public curator read-only) to separate `Held now` vs `Created` exposure without fabricating PnL or APY.
+4. **Snapshot Provenance & Live RPC Rail:**
+   - Displays chain ID (`Elysium 99901`), local fetch timestamp, `asOfBlock`, indexer lag blocks, `API mixed snapshot` disclosure, duplicate pagination counter, and direct read-only RPC status (`Registry -> Factory -> isComposite -> assets() -> claimMask() -> previewRedeem(1e18)`).
+
+## Quick 60-second judge walkthrough
+
+1. Open **https://ziz-montra.vercel.app** (no wallet connection needed).
+2. On **Flow & Pulse**, compare `BEDROCK` (warning badge showing arithmetic residual `0` alongside untrusted buckets) with `ELON` (green `API bucket consistency` badge), then toggle **Trusted only** on the Normalized NAV Race chart.
+3. Switch to **Recipe & Overlap**, click any highlighted overlap cell, toggle `sharedCount >= 2`, and inspect the **Aggregate Contract Holdings Look-Through** trusted vs untrusted breakdown.
+4. Switch to **Markets & Supply**, review the Pool vs Other holders supply split, filter the 51+ composite directory, and click **Inspect Montra Curator (Read-Only)** to test wallet lookup.
+5. Check the **Snapshot Provenance** rail on the right to verify live block height and direct Elysium `99901` RPC verification.
 
 ## Verification evidence
 
-Hasil verifikasi pada snapshot 22 Desember 2026 (live data dapat berubah; jalankan ulang sebelum dipakai sebagai bukti baru):
+Verified against live Montra API and Elysium `99901` RPC (run the commands below to reproduce live):
 
 | Command | Result |
 |---|---|
-| `npm run typecheck` | **PASS — 0 error** |
-| `npm test` | **PASS — 13/13 regression groups** |
-| `npm run build` | **PASS — Next.js 15 production build** |
-| `npm run verify:live` | **PASS — 23/23 checks**, mencakup flow `7d` & `30d` plus direct read-only RPC & kecocokan `assets()` API vs on-chain untuk 4 flagship |
-| `npm audit` | **PASS — 0 known vulnerabilities** (info/low/moderate/high/critical) |
+| `npm run typecheck` | **PASS (0 errors)** |
+| `npm test` | **PASS (13/13 regression & unit test groups)** |
+| `npm run build` | **PASS (Next.js 15 production build)** |
+| `npm run verify:live` | **PASS (23/23 live checks across `7d` + `30d` flow, overlap, look-through, supply split, wallet lookup, and direct RPC + API `assets()` parity on all 4 eligible flagships)** |
+| `npm audit` | **PASS (0 known vulnerabilities)** |
 
-Live run terakhir memilih `BEDROCK`, `MEGACAP`, `COMPUTE`, dan `ELON` dari eligibility config, bukan dari daftar address yang di-hardcode. RPC yang diverifikasi adalah registry, factory, `assets()`, `claimMask()`, dan `previewRedeem(1e18)` pada Elysium `99901`. Ini adalah verifikasi data/read-only, **bukan audit keamanan smart contract**, bukti transaksi write, atau jaminan harga.
+Live verification dynamically selects eligible flagships (`BEDROCK`, `MEGACAP`, `COMPUTE`, `ELON` on the current snapshot) from `/api/composites/config`. RPC checks are read-only data verification, **not** a smart-contract security audit, write-transaction proof, or price oracle guarantee.
 
-## Stack dan file ownership
+## Architecture & public endpoints
 
-- Next.js **15.5.31**, App Router configuration, TypeScript **5.9.3**, React **19.3.1**.
-- Tailwind CSS **4.3.5** melalui `@tailwindcss/postcss`; PostCSS **8.5.35** di-pin juga melalui `overrides` agar transitive dependency lama tidak mempertahankan advisory.
-- `viem` **2.58.15**, `lucide-react` **1.95.0**, `recharts` **3.11.3**.
-- `tsx` hanya dipakai agar script `.mjs` dapat menjalankan module TypeScript secara langsung.
+```text
+Next.js 15 App Router UI (src/app/* & src/components/*)
+        |  Flow & Pulse · Recipe & Overlap · Markets & Supply · Provenance Rail
+        |
+        +-- montra-api.ts --> public Montra API (config / composites / series / detail / holders / wallets)
+        +-- math.ts --------> exact BigInt, decimal-string, rational USD helpers
+        +-- rpc.ts ---------> read-only viem client (primary RPC -> fallback RPC)
+        |                     Elysium 99901: Registry -> Factory -> Composite
+        +-- types.ts -------> shared serializable contracts
+```
+
+Public endpoints and pinned registry:
+
+- **Primary RPC:** `https://rpc.elysium.kinetiq.xyz`
+- **Fallback RPC:** `https://rpc.montramarkets.xyz`
+- **Explorer:** `https://elysium.kinetiq.xyz`
+- **Public API:** `https://api.montramarkets.xyz`
+- **Pinned Registry:** `0xF1E2FA75422F889e565F3142bdbf60B28dce2aa7`
+
+Factory lookup uses right-padded `bytes32`:
+
+```ts
+registry.get(stringToHex("compositeFactory", { size: 32 }))
+```
+
+All wei and base-unit quantities remain integer strings or `bigint` during computation. `decimalToBaseUnits` throws on precision loss instead of silently rounding, and `formatWei` / `formatTokenUnits` format without passing through IEEE-754 `Number`.
+
+## Stack & project structure
+
+- **Framework:** Next.js `15.5.31` (App Router), React `19.3.1`, TypeScript `5.9.3`
+- **Styling & Charts:** Tailwind CSS `4.3.5` (`@tailwindcss/postcss`), PostCSS `8.5.35`, Recharts `3.11.3`, `lucide-react` `1.95.0`
+- **Chain Client:** `viem` `2.58.15` (read-only `createPublicClient` with RPC failover)
 
 ```text
 .
@@ -62,123 +120,7 @@ Live run terakhir memilih `BEDROCK`, `MEGACAP`, `COMPUTE`, dan `ELON` dari eligi
 └── README.md
 ```
 
-## Architecture
-
-```text
-Next.js 15 App Router UI (src/app/* & src/components/*)
-        │  Flow & Pulse · Recipe & Overlap · Markets & Supply · Provenance Rail
-        │
-        ├── montra-api.ts ──> public Montra API (directory/config/series/detail/holders/wallet)
-        ├── math.ts ────────> exact BigInt, decimal-string, rational USD helpers
-        ├── rpc.ts ────────> read-only viem client ──> primary RPC ──> fallback RPC
-        │                     Elysium 99901: Registry → Factory → Composite
-        └── types.ts ───────> shared serializable contracts
-```
-
-Endpoint publik yang dipakai:
-
-- RPC utama `https://rpc.elysium.kinetiq.xyz`; fallback `https://rpc.montramarkets.xyz`.
-- Explorer `https://elysium.kinetiq.xyz`.
-- API `https://api.montramarkets.xyz`.
-- Registry `0xF1E2FA75422F889e565F3142bdbf60B28dce2aa7`.
-
-Semua nilai wei/base-unit yang melintasi API publik disimpan sebagai **string integer** atau `bigint` selama perhitungan. `number` hanya dipakai untuk block/timestamp/bps yang aman dan untuk boundary tampilan USD. Helper `decimalToBaseUnits` menolak kehilangan presisi alih-alih membulatkan diam-diam; `formatWei` dan `formatTokenUnits` tidak melalui `Number`.
-
-## Data contracts dan provenance
-
-`src/lib/types.ts` mengekspor `ProvenanceManifest`, `CompositeCard`, `FlagshipEligibility`, `DirectorySnapshot`, `SeriesBucket`, `FlowReconciliation`, `OverlapPair`, `LookThroughLeg`, `RecipeLookThrough`, `SupplySplit`, `WalletExposure`, dan `RpcVerification`, beserta tipe pendukungnya.
-
-Setiap snapshot API membawa manifest dengan label literal **`API mixed snapshot`**. `sourceUrls` mencatat endpoint yang benar-benar dipanggil, `fetchedAt` adalah waktu fetch lokal, dan `duplicateAddressCount` menghitung baris duplikat yang dibuang. Bila config tersedia, `asOfBlock` memakai `scannedTo` dan `indexerLagBlocks = head - scannedTo`; bila suatu endpoint tidak menyediakan block, field terkait bernilai `null`, bukan nol pura-pura.
-
-API dan RPC adalah snapshot yang dapat berasal dari block berbeda. Manifest tidak boleh dibaca sebagai bukti bahwa harga API, holder API, dan state on-chain diambil atomik pada block yang sama.
-
-### Directory dan flagship
-
-`fetchDirectorySnapshot()`:
-
-1. Membaca `/api/composites/config` untuk `minPoolDepthHype`, `factory`, `head`, dan `scannedTo`.
-2. Membaca `/api/composites?show=all&limit=100` dan halaman berikutnya dengan parameter `cursor` sampai `next === null`.
-3. Men-dedupe address dengan `address.toLowerCase()`; kejadian cursor inklusif yang mengulang baris tidak menambah kartu atau supply.
-4. Memberi setiap kartu satu baris `eligibility` dan mengembalikan `flagships` yang eligible, diurutkan berdasarkan `heldUsd` descending lalu address.
-
-Eligibility dashboard saat ini bersifat eksplisit dan dinamis: pool dan `depthHype` harus ada, depth **≥ config minimum**, `value.trusted === true`, dan `barred !== true`. Indexer lag dilaporkan tetapi tidak dijadikan threshold tersembunyi. Ini bukan status “flagship” dari registry on-chain atau endorsement aset.
-
-### Flow reconciliation
-
-`fetchFlowReconciliation(address, range)` membaca `/api/composites/{address}/series?range=7d|30d`. Point pertama adalah **opening baseline**: 169 point hourly merepresentasikan 168 interval. Karena itu flow dan volume dijumlahkan dari index 1, sementara delta supply memakai baseline index 0:
-
-```text
-flowPoints     = points[1..]
-netFlowWei     = Σ (mintedWei - redeemedWei) over flowPoints
-supplyDeltaWei = supplyWei[last] - supplyWei[first]
-residualWei    = netFlowWei - supplyDeltaWei
-isConsistent   = points.length > 1 && residualWei == 0
-windowVolumeHypeWei = Σ volumeHypeWei over flowPoints
-```
-
-Semua operand di atas adalah `BigInt`; residual bertanda disimpan sebagai string exact. `isConsistent` hanya menyatakan kecocokan aritmetika feed, bukan kebenaran ekonomi atau kelengkapan indexer.
-
-Null handling dibuat terpisah agar tidak menciptakan observasi palsu:
-
-- `minted`, `redeemed`, dan `volumeHype` yang null/missing diisi **zero** untuk accounting.
-- Supply null di-forward-fill dari supply sebelumnya; leading null memakai supply dikenal pertama dan tetap ditandai. `supplyWasForwardFilled` dan `supplyForwardFilledCount` membuat imputasi terlihat.
-- `pool` dan `premiumBps` null tetap null pada field observasi. `poolForwardFilled`/`premiumBpsForwardFilled` hanya membawa observasi terakhir untuk display; bila belum ada observasi, hasilnya tetap null.
-- `nullPoolBuckets`, `nullPremiumBuckets`, dan `untrustedBuckets` berisi timestamp bucket yang terdampak; manifest juga menyediakan count-nya.
-
-### Recipe overlap
-
-`computeRecipeOverlap(composites, minShared = 2)` melakukan unordered pair join **strictly by lowercase contract address**, bukan symbol. Default dua shared leg mencegah klon yang hanya berbagi WHYPE mendominasi hasil; tidak ada pengecualian symbol WHYPE yang tersembunyi.
-
-Untuk setiap address yang shared:
-
-```text
-sharedMinWeightBps = Σ min(weightA_bps, weightB_bps)
-dotBps             = floor(Σ (weightA_bps × weightB_bps) / 10000)
-```
-
-`sharedAddresses` dan `sharedSymbols` disertakan untuk audit/display. Pair dengan `sharedCount < minShared` dibuang. Duplicate leg address pada input API yang malformed tidak dihitung dua kali; recipe on-chain yang valid seharusnya unik.
-
-### Recipe look-through
-
-`fetchRecipeLookThrough(address)` membaca `/api/composites/{address}` dan hanya menjumlahkan `recipe` (fallback `legs` bila field recipe tidak ada):
-
-```text
-legValueUsd = balanceWei / 10^decimals × usd   jika usd != null
-lookThroughTotalUsd = Σ legValueUsd yang berhasil dihitung
-```
-
-Perhitungan memakai rational decimal exact dan juga mengembalikan `lookThroughTotalUsdExact`; field number adalah boundary display. `pricedCount` menghitung leg dengan USD tersedia, `valuedCount` menghitung yang benar-benar berhasil dihitung, dan `allPriced` berarti seluruh leg mempunyai USD. Leg unpriced **dikecualikan**, tidak dianggap bernilai nol. `rewardsInside` hanya dihitung sebagai `rewardsInsideCount` metadata dan **tidak pernah ditambahkan lagi** ke total, sehingga tidak double-count.
-
-### Supply split
-
-`fetchSupplySplit(address)` membaca `/api/composites/{address}/holders?limit=100` (dan cursor bila ada), lalu membuat kategori yang saling eksklusif:
-
-1. `locked`: label `locked`, zero address, atau `0x...dead`.
-2. `pool`: label `pool`/`pools` atau PoolManager yang dikenal.
-3. `creator`: label `creator` atau address creator bila disediakan response.
-4. `wallet`: seluruh holder lainnya, termasuk dust yang ditandai.
-
-Dust adalah flag strict **`balanceWei < 1e15`**, bukan kategori yang menghilangkan saldo dari total. `poolPct`, `lockedPct`, `creatorPct`, dan `walletFloatPct` dihitung sebagai `categoryWei × 100 / totalSupplyWei`; pembulatan enam desimal hanya terjadi pada output persen. `classifiedSupplyWei` dan signed `unaccountedWei` mengekspos bila response holder tidak mencakup seluruh supply.
-
-### Wallet exposure
-
-`fetchWalletExposure(wallet)` membaca `/api/wallets/{wallet}/composites`. `held[]` dan `created[]` diparse independen; composite yang sama boleh muncul di keduanya dan tidak saling menghapus. `currentHeldUsd` adalah jumlah nilai USD yang tersedia pada baris held, sedangkan `missingUsdCount` menunjukkan berapa nilai yang tidak tersedia. **Tidak ada PnL, return, atau retention yang dihitung/diklaim.**
-
-## Direct Elysium RPC verification
-
-`verifyCompositeOnChain(address, expectedFactory?)` menggunakan `createPublicClient` dengan `fallback` dari RPC utama ke fallback. Semua operasi adalah read-only (`eth_chainId`, `eth_blockNumber`, dan `eth_call`); tidak ada private key, wallet, state override, atau transaction submission.
-
-Registry Montra adalah address book ber-key bytes32. Factory composite dibaca dengan:
-
-```ts
-registry.get(stringToHex("compositeFactory", { size: 32 }))
-```
-
-Key adalah string **right-padded bytes32**, bukan `keccak256(string)` dan bukan getter `compositeFactory()` yang tidak ada pada registry ini. Factory hasil registry kemudian dipakai untuk `isComposite(address)`. Jika live verifier memberi `expectedFactory` dari config API, `registryMatch` juga membandingkan keduanya case-insensitively.
-
-Setelah block terkini dibaca, registry/factory/composite calls memakai block number tersebut. Hasil `claimMask` dan array `previewRedeemOneShare` dikembalikan sebagai string uint256 exact; `assets` dinormalisasi lowercase. `ok` hanya true bila chain ID, block, registry, factory recognition, assets, claimMask, preview, panjang array, dan error list semuanya valid.
-
-## Run
+## Run locally
 
 ```bash
 npm install
@@ -190,20 +132,14 @@ npm audit
 npm run dev
 ```
 
-`npm test` memakai mock fetch dan tidak membutuhkan jaringan. Test mencakup pagination/dedupe, baseline dan residual exact (zero maupun non-zero), null handling, address-joined overlap dan multi-leg filter, look-through/rewards exclusion, dust/pool supply split, held-vs-created wallet parser, registry key, decimal formatting, serta failover RPC primary → fallback dengan URL responder yang dilaporkan.
+- `npm test` runs offline against deterministic mocked responses and covers cursor pagination dedupe, exact flow accounting (`residual == 0` and non-zero), null/untrusted handling, lowercase address overlap joins, trusted vs untrusted look-through, rewards exclusion, strict dust/pool supply split, held-vs-created wallet parsing, registry key encoding, and primary-to-fallback RPC failover.
+- `npm run verify:live` queries the live public Montra API and Elysium `99901` RPC and exits non-zero on any mismatch, residual failure, or malformed payload.
 
-`npm run verify:live` membutuhkan akses internet ke API dan RPC publik. Script memilih empat flagship eligible terbaru, memeriksa flow/recipe/supply mereka, overlap directory, wallet exposure, dan direct RPC untuk setiap flagship. Kegagalan network, mismatch registry, residual non-zero, atau response malformed membuat exit code non-zero; script tidak mengubah data agar terlihat lulus.
+## Scope boundaries & data limits
 
-## Anti-duplication & Scope Boundaries
-
-Ziz adalah proyek analitik read-only independen yang berfokus pada **overlap graph berbasis alamat kontrak**, **rekonsiliasi identitas flow feed**, dan **audit provenance snapshot**. Ziz sengaja tidak memuat fitur eksekusi transaksi, wallet connection, quote comparator, harvesting/rescue router, alert bot, maupun klaim PnL/APY.
-
-## Limits
-
-- API publik adalah input untrusted dan mixed-time snapshot; harga USD dari API bersifat *display-only* dan bukan oracle on-chain.
-- Matriks overlap menggunakan **core directory legs (`legs[]`)** dari endpoint directory; untuk composite yang mengakruasi reward (17/51 pada snapshot), `assets()` on-chain dapat memuat leg reward tambahan (lihat Aggregate Holdings Look-Through untuk daftar `recipe` penuh).
-- Observed NAV & supply chart tidak melakukan forward-fill atas bucket `null`; imputasi accounting (jika ada) ditandai terpisah dan menurunkan status badge menjadi warning.
-- Look-through memisahkan leg `trusted` vs `untrusted`, mengecualikan leg unpriced, dan menampilkan nilai **aggregate holdings kontrak** (bukan nilai per share).
-- Kategori `Other holders` merujuk pada holder tanpa label `pool`/`locked`/`creator` di API Montra dan dapat mencakup EOA, smart contract, maupun composite lain.
-- Snapshot Provenance hanya berlaku untuk snapshot sesi saat ini (tidak disimpan di database atau `localStorage`).
-- Public RPC dapat rate-limit; fallback mengurangi kegagalan transport tetapi tidak membuat data API + RPC menjadi atomic pada satu block.
+- **Read-only by design:** Ziz intentionally omits wallet signing, transaction execution, quote routing, harvest automation, alert bots, and fabricated PnL/APY metrics.
+- **Mixed-time snapshot:** API endpoints and direct RPC calls may resolve at slightly different blocks; the Provenance Rail explicitly labels every load as `API mixed snapshot` and does not persist across reloads.
+- **Display-only USD prices:** USD values come from Montra's public API and are not on-chain oracle feeds.
+- **Directory legs vs reward assets:** The overlap matrix joins core directory legs (`legs[]`). For composites accruing rewards, on-chain `assets()` can include additional reward legs (visible in Aggregate Contract Holdings Look-Through).
+- **No synthetic chart fills:** Observed NAV and supply charts leave missing buckets empty (`null`); any accounting forward-fill is tracked separately and downgrades consistency badges to warning.
+- **`Other holders` label semantics:** Represents holders without `pool`, `locked`, or `creator` API labels and can include EOAs, smart contracts, or other composites.
