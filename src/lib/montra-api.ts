@@ -156,12 +156,13 @@ function normalizeLeg(input: unknown): CompositeLeg | null {
   if (!raw) return null;
   const address = textOrNull(raw.address);
   if (!address) return null;
-  const weight = integerOrNull(raw.weightBps ?? raw.weight ?? 0, "weightBps") ?? 0n;
-  if (weight < 0n) throw new RangeError("weightBps cannot be negative");
+  const rawWeight = raw.weightBps ?? raw.weight;
+  const weight = integerOrNull(rawWeight, "weightBps");
+  if (weight !== null && weight < 0n) throw new RangeError("weightBps cannot be negative");
   return {
     address: address.toLowerCase(),
     symbol: textOrNull(raw.symbol) ?? "",
-    weightBps: bigIntToSafeNumber(weight, "weightBps"),
+    weightBps: weight === null ? null : bigIntToSafeNumber(weight, "weightBps"),
     name: textOrNull(raw.name),
     kind: textOrNull(raw.kind),
     decimals: numberOrNull(raw.decimals, "leg decimals"),
@@ -365,22 +366,25 @@ interface NormalizedSeriesRow {
   supply: bigint | null;
 }
 
-function normalizeSeriesRows(payload: RawRecord): NormalizedSeriesRow[] {
-  return asArray(payload.points, "series points")
-    .map((input) => {
-      const raw = asRecord(input, "series point");
-      const t = numberOrNull(raw.t ?? raw.timestamp, "series timestamp");
-      if (t === null) throw new TypeError("series point timestamp is required");
-      return {
-        raw,
-        t,
-        supply: integerOrNull(raw.supply ?? raw.supplyWei, "series supply"),
-      };
-    })
-    .sort((a, b) => a.t - b.t);
+function normalizeSeriesRows(payload: RawRecord): { rows: NormalizedSeriesRow[]; duplicateTimestampCount: number } {
+  const byTimestamp = new Map<number, NormalizedSeriesRow>();
+  let duplicateTimestampCount = 0;
+  for (const input of asArray(payload.points, "series points")) {
+    const raw = asRecord(input, "series point");
+    const t = numberOrNull(raw.t ?? raw.timestamp, "series timestamp");
+    if (t === null) throw new TypeError("series point timestamp is required");
+    if (byTimestamp.has(t)) duplicateTimestampCount += 1;
+    byTimestamp.set(t, {
+      raw,
+      t,
+      supply: integerOrNull(raw.supply ?? raw.supplyWei, "series supply"),
+    });
+  }
+  const rows = [...byTimestamp.values()].sort((a, b) => a.t - b.t);
+  return { rows, duplicateTimestampCount };
 }
 
-/** Build exact flow accounting from one series response. Null flow fields are zero. */
+/** Build exact flow accounting from one series response. Null flow fields are tracked explicitly. */
 export function reconcileSeriesPayload(
   address: string,
   range: "7d" | "30d",
@@ -388,14 +392,16 @@ export function reconcileSeriesPayload(
   sourceUrl: string,
 ): FlowReconciliation {
   const payload = asRecord(input, "series response");
-  const rows = normalizeSeriesRows(payload);
+  const { rows, duplicateTimestampCount } = normalizeSeriesRows(payload);
   const firstKnownSupply = rows.find((row) => row.supply !== null)?.supply ?? null;
   let previousSupply: bigint | null = null;
   let lastPool: string | null = null;
   let lastPremium: number | null = null;
   let supplyForwardFilledCount = 0;
+  let nullFlowFieldCount = 0;
 
-  const points: SeriesBucket[] = rows.map((row) => {
+  const points: SeriesBucket[] = rows.map((row, index) => {
+    const supplyObservedWei = row.supply === null ? null : row.supply.toString();
     let supply = row.supply;
     let supplyWasForwardFilled = false;
     if (supply === null) {
@@ -406,9 +412,17 @@ export function reconcileSeriesPayload(
       previousSupply = supply;
     }
 
-    const minted = integerOrNull(row.raw.minted ?? row.raw.mintedWei, "minted") ?? 0n;
-    const redeemed = integerOrNull(row.raw.redeemed ?? row.raw.redeemedWei, "redeemed") ?? 0n;
-    const volume = integerOrNull(row.raw.volumeHype ?? row.raw.volumeHypeWei, "volumeHype") ?? 0n;
+    const rawMinted = integerOrNull(row.raw.minted ?? row.raw.mintedWei, "minted");
+    const rawRedeemed = integerOrNull(row.raw.redeemed ?? row.raw.redeemedWei, "redeemed");
+    const rawVolume = integerOrNull(row.raw.volumeHype ?? row.raw.volumeHypeWei, "volumeHype");
+    if (index > 0) {
+      if (rawMinted === null) nullFlowFieldCount += 1;
+      if (rawRedeemed === null) nullFlowFieldCount += 1;
+      if (rawVolume === null) nullFlowFieldCount += 1;
+    }
+    const minted = rawMinted ?? 0n;
+    const redeemed = rawRedeemed ?? 0n;
+    const volume = rawVolume ?? 0n;
     const pool = decimalTextOrNull(row.raw.pool);
     const premiumBps = numberOrNull(row.raw.premiumBps, "premiumBps");
     if (pool !== null) lastPool = pool;
@@ -422,6 +436,7 @@ export function reconcileSeriesPayload(
     return {
       t: row.t,
       supplyWei: supplyText,
+      supplyObservedWei,
       mintedWei: mintedText,
       redeemedWei: redeemedText,
       netFlowWei: (minted - redeemed).toString(),
@@ -460,6 +475,8 @@ export function reconcileSeriesPayload(
   const bucketSeconds = numberOrNull(payload.bucketSeconds, "bucketSeconds") ?? (range === "7d" ? 3600 : 14400);
   if (!Number.isInteger(bucketSeconds) || bucketSeconds <= 0) throw new RangeError("bucketSeconds must be positive");
   const asOfBlock = numberOrNull(payload.asOfBlock, "series asOfBlock");
+  const isConsistent = points.length > 1 && firstKnownSupply !== null && residual === 0n;
+  const isTrustedConsistent = isConsistent && supplyForwardFilledCount === 0 && untrustedBuckets.length === 0;
 
   return {
     address: address.toLowerCase(),
@@ -467,7 +484,8 @@ export function reconcileSeriesPayload(
     netFlowWei: netFlow.toString(),
     supplyDeltaWei: supplyDelta.toString(),
     residualWei: residual.toString(),
-    isConsistent: points.length > 1 && residual === 0n,
+    isConsistent,
+    isTrustedConsistent,
     windowHours: range === "7d" ? 168 : 720,
     bucketSeconds,
     windowVolumeHypeWei: windowVolume.toString(),
@@ -476,11 +494,14 @@ export function reconcileSeriesPayload(
     untrustedBuckets,
     points,
     supplyForwardFilledCount,
+    nullFlowFieldCount,
+    duplicateTimestampCount,
     provenance: makeManifest([sourceUrl], {
       asOfBlock,
       nullPoolCount: nullPoolBuckets.length,
       nullPremiumCount: nullPremiumBuckets.length,
       untrustedCount: untrustedBuckets.length,
+      duplicateAddressCount: duplicateTimestampCount,
     }),
   };
 }
@@ -529,7 +550,12 @@ export function computeRecipeOverlap(
 
       let sharedMin = 0n;
       let dotNumerator = 0n;
+      let hasMissingWeight = false;
       for (const leg of shared) {
+        if (leg.leftLeg.weightBps === null || leg.rightLeg.weightBps === null) {
+          hasMissingWeight = true;
+          continue;
+        }
         const leftWeight = toBigIntExact(leg.leftLeg.weightBps);
         const rightWeight = toBigIntExact(leg.rightLeg.weightBps);
         sharedMin += minBigInt(leftWeight, rightWeight);
@@ -549,16 +575,17 @@ export function computeRecipeOverlap(
         sharedAddresses: shared.map((leg) => leg.address),
         sharedSymbols: symbols,
         sharedCount: shared.length,
-        sharedMinWeightBps: bigIntToSafeNumber(sharedMin, "sharedMinWeightBps"),
-        dotBps: bigIntToSafeNumber(dotBps, "dotBps"),
+        sharedMinWeightBps: hasMissingWeight ? null : bigIntToSafeNumber(sharedMin, "sharedMinWeightBps"),
+        dotBps: hasMissingWeight ? null : bigIntToSafeNumber(dotBps, "dotBps"),
+        hasMissingWeight,
       });
     }
   }
 
   return pairs.sort((a, b) =>
     b.sharedCount - a.sharedCount ||
-    b.dotBps - a.dotBps ||
-    b.sharedMinWeightBps - a.sharedMinWeightBps ||
+    (b.dotBps ?? -1) - (a.dotBps ?? -1) ||
+    (b.sharedMinWeightBps ?? -1) - (a.sharedMinWeightBps ?? -1) ||
     a.a.localeCompare(b.a) ||
     a.b.localeCompare(b.b),
   );
@@ -570,7 +597,7 @@ function legUsdValue(raw: RawRecord): number | string | null {
   throw new TypeError("recipe usd must be a number, string, or null");
 }
 
-/** Value only the actual recipe legs. rewardsInside is deliberately not added. */
+/** Value only unique recipe legs. rewardsInside is deliberately not added; trusted=false legs are separated. */
 export async function fetchRecipeLookThrough(address: string): Promise<RecipeLookThrough> {
   const url = `${API_ROOT}/api/composites/${encodeURIComponent(address)}`;
   const payload = asRecord(await fetchMontraJson(url), "composite detail");
@@ -579,19 +606,28 @@ export async function fetchRecipeLookThrough(address: string): Promise<RecipeLoo
     : asArray(payload.recipe, "recipe");
   const rewardsInsideCount = asArray(payload.rewardsInside, "rewardsInside").length;
   const values: Rational[] = [];
+  const trustedValues: Rational[] = [];
+  const untrustedValues: Rational[] = [];
   let pricedCount = 0;
   let valuedCount = 0;
+  let trustedValuedCount = 0;
+  let untrustedPricedCount = 0;
   let duplicateAddressCount = 0;
   const seenAddresses = new Set<string>();
   const usdTimes: number[] = [];
+  const legs: LookThroughLeg[] = [];
 
-  const legs: LookThroughLeg[] = rawLegs.map((input) => {
+  for (const input of rawLegs) {
     const raw = asRecord(input, "recipe leg");
     const legAddress = addressKey(raw.address);
-    if (seenAddresses.has(legAddress)) duplicateAddressCount += 1;
+    if (seenAddresses.has(legAddress)) {
+      duplicateAddressCount += 1;
+      continue;
+    }
     seenAddresses.add(legAddress);
     const usd = legUsdValue(raw);
     const priced = usd !== null;
+    const trusted = booleanOrNull(raw.trusted);
     const decimals = numberOrNull(raw.decimals, "recipe decimals");
     const balance = integerStringOrNull(raw.balance ?? raw.balanceWei, "recipe balance");
     const usdAt = numberOrNull(raw.usdAt, "recipe usdAt");
@@ -599,6 +635,7 @@ export async function fetchRecipeLookThrough(address: string): Promise<RecipeLoo
     let pricingError: string | null = null;
     if (priced) {
       pricedCount += 1;
+      if (trusted === false) untrustedPricedCount += 1;
       if (usdAt !== null) usdTimes.push(usdAt);
       if (balance === null || decimals === null) {
         pricingError = "priced leg is missing balance or decimals";
@@ -607,6 +644,12 @@ export async function fetchRecipeLookThrough(address: string): Promise<RecipeLoo
           value = rationalFromBaseUnitsAndPrice(balance, decimals, usd as DecimalLike);
           values.push(value);
           valuedCount += 1;
+          if (trusted === false) {
+            untrustedValues.push(value);
+          } else {
+            trustedValues.push(value);
+            trustedValuedCount += 1;
+          }
         } catch (error) {
           pricingError = errorMessage(error);
         }
@@ -615,7 +658,7 @@ export async function fetchRecipeLookThrough(address: string): Promise<RecipeLoo
       pricingError = "usd is null";
     }
     const valueExact = value === null ? null : rationalToDecimalString(value);
-    return {
+    legs.push({
       address: legAddress,
       symbol: textOrNull(raw.symbol) ?? "",
       name: textOrNull(raw.name),
@@ -625,24 +668,33 @@ export async function fetchRecipeLookThrough(address: string): Promise<RecipeLoo
       weightBps: numberOrNull(raw.weightBps, "recipe weightBps"),
       usd,
       usdAt,
+      trusted,
       priced,
       valueUsd: value === null ? null : rationalToNumber(value),
       valueUsdExact: valueExact,
       pricingError,
-    };
-  });
+    });
+  }
 
   const total = sumRational(values);
+  const trustedTotal = sumRational(trustedValues);
+  const untrustedTotal = sumRational(untrustedValues);
   const value = payload.value ? asOptionalRecord(payload.value, "detail value") : null;
   const asOfBlock = numberOrNull(payload.asOfBlock ?? value?.asOfBlock, "detail asOfBlock");
   return {
     address: address.toLowerCase(),
     pricedCount,
     valuedCount,
+    trustedValuedCount,
+    untrustedPricedCount,
     totalLegs: legs.length,
-    allPriced: legs.length > 0 && pricedCount === legs.length,
+    allPriced: legs.length > 0 && valuedCount === legs.length && untrustedPricedCount === 0,
     lookThroughTotalUsd: rationalToNumber(total),
     lookThroughTotalUsdExact: rationalToDecimalString(total),
+    trustedTotalUsd: rationalToNumber(trustedTotal),
+    trustedTotalUsdExact: rationalToDecimalString(trustedTotal),
+    untrustedTotalUsd: rationalToNumber(untrustedTotal),
+    untrustedTotalUsdExact: rationalToDecimalString(untrustedTotal),
     asOfBlock,
     usdAtMin: usdTimes.length > 0 ? Math.min(...usdTimes) : null,
     usdAtMax: usdTimes.length > 0 ? Math.max(...usdTimes) : null,
@@ -650,7 +702,7 @@ export async function fetchRecipeLookThrough(address: string): Promise<RecipeLoo
     rewardsInsideCount,
     provenance: makeManifest([url], {
       asOfBlock,
-      untrustedCount: legs.filter((leg) => !leg.priced || leg.pricingError !== null).length,
+      untrustedCount: legs.filter((leg) => !leg.priced || leg.pricingError !== null || leg.trusted === false).length,
       duplicateAddressCount,
     }),
   };
@@ -734,28 +786,31 @@ export async function fetchSupplySplit(address: string): Promise<SupplySplit> {
     url = cursor === null ? null : pageUrl(firstUrl, cursor);
   }
 
+  // Re-evaluate categories after all pages are read so late creator metadata applies to earlier rows.
   const rows = [...rowsByAddress.values()];
   const classifiedSupply = rows.reduce((total, row) => total + toBigIntExact(row.balanceWei), 0n);
-  const supply = totalSupply ?? classifiedSupply;
+  const hasIndependentTotalSupply = totalSupply !== null;
+  const supply = totalSupply ?? 0n;
   const totals: Record<SupplyCategory, bigint> = { pool: 0n, locked: 0n, creator: 0n, wallet: 0n };
   let dustWei = 0n;
   let dustCount = 0;
   for (const row of rows) {
+    row.category = holderCategory(row.address, row.label, creatorAddresses);
     const balance = toBigIntExact(row.balanceWei);
     totals[row.category] += balance;
-    row.pct = percentage(balance, supply);
+    row.pct = hasIndependentTotalSupply ? percentage(balance, supply) : null;
     if (row.isDust) {
       dustCount += 1;
       dustWei += balance;
     }
   }
-  const unaccounted = supply - classifiedSupply;
+  const unaccounted = hasIndependentTotalSupply ? supply - classifiedSupply : 0n;
   return {
     address: address.toLowerCase(),
-    poolPct: percentage(totals.pool, supply),
-    lockedPct: percentage(totals.locked, supply),
-    creatorPct: percentage(totals.creator, supply),
-    walletFloatPct: percentage(totals.wallet, supply),
+    poolPct: hasIndependentTotalSupply ? percentage(totals.pool, supply) : null,
+    lockedPct: hasIndependentTotalSupply ? percentage(totals.locked, supply) : null,
+    creatorPct: hasIndependentTotalSupply ? percentage(totals.creator, supply) : null,
+    walletFloatPct: hasIndependentTotalSupply ? percentage(totals.wallet, supply) : null,
     poolWei: totals.pool.toString(),
     lockedWei: totals.locked.toString(),
     creatorWei: totals.creator.toString(),
@@ -763,6 +818,7 @@ export async function fetchSupplySplit(address: string): Promise<SupplySplit> {
     dustCount,
     dustWei: dustWei.toString(),
     totalSupplyWei: supply.toString(),
+    hasIndependentTotalSupply,
     classifiedSupplyWei: classifiedSupply.toString(),
     unaccountedWei: unaccounted.toString(),
     rows,

@@ -366,6 +366,59 @@ test("RPC transport fails over to the fallback and reports the responding URL", 
   assert.ok(calls.some((url) => url.includes("rpc.montramarkets.xyz")));
 });
 
+test("audit regressions: untrusted look-through separation, duplicate leg dedupe, null weights, late creator, missing supply, duplicate timestamps", async () => {
+  // 1. All-null supply cannot pass consistency; duplicate timestamps are deduped; untrusted buckets clear isTrustedConsistent
+  const allNull = api.reconcileSeriesPayload(compositeAddress, "30d", {
+    bucketSeconds: 14400,
+    points: [
+      { t: 1000, supply: null, minted: null, redeemed: null, volumeHype: null, pool: null, premiumBps: null, trusted: false },
+      { t: 1000, supply: null, minted: null, redeemed: null, volumeHype: null, pool: null, premiumBps: null, trusted: false },
+      { t: 2000, supply: null, minted: null, redeemed: null, volumeHype: null, pool: null, premiumBps: null, trusted: false },
+    ],
+  }, "mock:allnull");
+  assert.equal(allNull.duplicateTimestampCount, 1);
+  assert.equal(allNull.isConsistent, false);
+  assert.equal(allNull.isTrustedConsistent, false);
+  assert.equal(allNull.points[0].supplyObservedWei, null);
+
+  // 2. Null weightBps stays null in overlap instead of coercing to 0
+  const nullWeightPairs = api.computeRecipeOverlap([
+    { address: address(0x6001), name: "X", symbol: "X", legs: [{ address: assetA, symbol: "A", weightBps: null }] },
+    { address: address(0x6002), name: "Y", symbol: "Y", legs: [{ address: assetA, symbol: "A", weightBps: 5000 }] },
+  ], 1);
+  assert.equal(nullWeightPairs.length, 1);
+  assert.equal(nullWeightPairs[0].hasMissingWeight, true);
+  assert.equal(nullWeightPairs[0].sharedMinWeightBps, null);
+  assert.equal(nullWeightPairs[0].dotBps, null);
+
+  // 3. Look-through dedupes duplicate leg addresses and separates trusted=false legs
+  const lt = await withMockFetch(async () => rawCard({
+    address: compositeAddress,
+    recipe: [
+      { address: assetA, symbol: "A", decimals: 18, balance: "1000000000000000000", usd: "10", usdAt: 100, trusted: true },
+      { address: assetA, symbol: "A", decimals: 18, balance: "1000000000000000000", usd: "10", usdAt: 100, trusted: true },
+      { address: assetB, symbol: "B", decimals: 18, balance: "2000000000000000000", usd: "5", usdAt: 100, trusted: false },
+    ],
+  }), () => api.fetchRecipeLookThrough(compositeAddress));
+  assert.equal(lt.totalLegs, 2);
+  assert.equal(lt.provenance.duplicateAddressCount, 1);
+  assert.equal(lt.trustedTotalUsdExact, "10");
+  assert.equal(lt.untrustedTotalUsdExact, "10");
+  assert.equal(lt.allPriced, false);
+
+  // 4. Supply split re-classifies creator found on page 2 and refuses fake 100% when supply is omitted
+  const lateSplit = await withMockFetch(async (url) => {
+    const parsed = new URL(url);
+    if (parsed.searchParams.get("cursor") === "p2") {
+      return { creator, holders: [{ address: wallet, balance: "5000000000000000000", label: null }], next: null };
+    }
+    return { holders: [{ address: creator, balance: "5000000000000000000", label: null }], next: "p2" };
+  }, () => api.fetchSupplySplit(compositeAddress));
+  assert.equal(lateSplit.hasIndependentTotalSupply, false);
+  assert.equal(lateSplit.poolPct, null);
+  assert.equal(lateSplit.rows.find((r) => r.address === creator).category, "creator");
+});
+
 let passed = 0;
 const failures = [];
 for (const { name, run } of tests) {

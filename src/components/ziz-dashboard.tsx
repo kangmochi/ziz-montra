@@ -44,7 +44,7 @@ const headings: Record<Tab, { title: string; description: string; code: string }
   },
   markets: {
     title: "Markets & Supply",
-    description: "Pool-held supply versus wallet float, the full composite directory, and read-only wallet exposure",
+    description: "Pool-held supply versus other holders, the full composite directory, and read-only wallet exposure",
     code: "03 / MARKETS",
   },
 };

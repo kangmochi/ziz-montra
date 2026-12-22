@@ -78,8 +78,8 @@ export function MarketsSupply({
       <article className="card pool-card">
         <div className="card-head">
           <div>
-            <h2 className="card-title">Pool Liquidity vs Circulating Float Split</h2>
-            <p className="card-sub">Supply location across Uniswap v4 pools, locked/dead, creator, and wallet float.</p>
+            <h2 className="card-title">Pool vs Other Holders Supply Split</h2>
+            <p className="card-sub">Supply location across Uniswap v4 pools, locked/dead, creator, and other holders (non-pool, non-creator accounts per Montra API labels).</p>
           </div>
           <Badge tone="good">UNISWAP V4 · POOL-HELD</Badge>
         </div>
@@ -88,23 +88,30 @@ export function MarketsSupply({
             <span className="legend-item"><i className="legend-swatch block" style={{ color: "var(--accent)" }} />Uniswap v4 pools</span>
             <span className="legend-item"><i className="legend-swatch block" style={{ color: "#505950" }} />Locked / Dead</span>
             <span className="legend-item"><i className="legend-swatch block" style={{ color: "var(--ink)" }} />Creator</span>
-            <span className="legend-item"><i className="legend-swatch block" style={{ color: "var(--warning)" }} />Wallet float</span>
+            <span className="legend-item"><i className="legend-swatch block" style={{ color: "var(--warning)" }} />Other holders</span>
           </div>
           <div>
             {flagships.map((item) => {
               const split = supplies[item.address];
               const values = [split?.poolPct, split?.lockedPct, split?.creatorPct, split?.walletFloatPct];
-              const available = values.every((value) => value != null);
+              const available = Boolean(split?.hasIndependentTotalSupply) && values.every((value) => value != null);
               return (
                 <button key={item.address} type="button" className="pool-row" style={{ width: "100%", background: "transparent", border: 0, padding: 0, cursor: "pointer", textAlign: "left" }} onClick={() => onSelectAddress(item.address)}>
-                  <span className="pool-name" style={{ color: item.address === selectedAddress ? "var(--accent)" : "var(--ink)" }}>{item.symbol || shortAddress(item.address)}</span>
-                  <span className="pool-bar" role="img" aria-label={`${item.symbol}: pool ${pct(split?.poolPct)}, locked ${pct(split?.lockedPct)}, creator ${pct(split?.creatorPct)}, wallet ${pct(split?.walletFloatPct)}`}>
+                  <span className="pool-name" style={{ color: item.address === selectedAddress ? "var(--accent)" : "var(--ink)" }}>
+                    {item.symbol || shortAddress(item.address)}
+                    {split ? (
+                      <span className="address" style={{ display: "block", marginTop: 2 }}>
+                        dust {split.dustCount} · unacc {split.unaccountedWei === "0" ? "0" : supplyUnits(split.unaccountedWei)}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="pool-bar" role="img" aria-label={`${item.symbol}: pool ${pct(split?.poolPct)}, locked ${pct(split?.lockedPct)}, creator ${pct(split?.creatorPct)}, other holders ${pct(split?.walletFloatPct)}`}>
                     {available ? (
                       <>
                         <span className="p-pool" style={{ width: `${split?.poolPct}%` }} title={`Uniswap v4 pools ${pct(split?.poolPct)}`} />
                         <span className="p-locked" style={{ width: `${split?.lockedPct}%` }} title={`Locked / Dead ${pct(split?.lockedPct)}`} />
                         <span className="p-creator" style={{ width: `${split?.creatorPct}%` }} title={`Creator ${pct(split?.creatorPct)}`} />
-                        <span className="p-float" style={{ width: `${split?.walletFloatPct}%` }} title={`Wallet float ${pct(split?.walletFloatPct)}`} />
+                        <span className="p-float" style={{ width: `${split?.walletFloatPct}%` }} title={`Other holders ${pct(split?.walletFloatPct)}`} />
                       </>
                     ) : <span style={{ width: "100%", background: "var(--surface-3)" }} />}
                   </span>
@@ -113,7 +120,7 @@ export function MarketsSupply({
               );
             })}
           </div>
-          <p className="pool-note">Pool share is supply location, not a liquidity-depth claim. Null fields remain <span className="unavailable">unavailable</span>.</p>
+          <p className="pool-note">Pool share is supply location, not a liquidity-depth claim. Other holders may include EOAs, contracts, or composites. Unaccounted supply and strict dust (&lt; 0.001 share) are shown per row; null fields remain <span className="unavailable">unavailable</span>.</p>
         </div>
       </article>
 

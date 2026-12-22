@@ -44,6 +44,21 @@ export function RecipeOverlap({
   const [compareAddresses, setCompareAddresses] = useState<string[]>([]);
   const [compareMessage, setCompareMessage] = useState("");
 
+  const symbolCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of composites) {
+      const sym = (item.symbol || "").toLowerCase();
+      counts.set(sym, (counts.get(sym) ?? 0) + 1);
+    }
+    return counts;
+  }, [composites]);
+
+  const displayLabel = (item: CompositeCard) => {
+    const sym = item.symbol || shortAddress(item.address);
+    const isDup = (symbolCounts.get((item.symbol || "").toLowerCase()) ?? 0) > 1;
+    return isDup ? `${sym} (${item.address.slice(2, 6)})` : sym;
+  };
+
   const flagshipAddresses = useMemo(() => new Set(flagships.map((item) => item.address)), [flagships]);
   const allPairMap = useMemo(() => new Map(overlaps.map((pair) => [pairKey(pair.a, pair.b), pair])), [overlaps]);
   const visiblePairs = useMemo(() => overlaps.filter((pair) => pair.sharedCount >= minShared), [overlaps, minShared]);
@@ -52,13 +67,16 @@ export function RecipeOverlap({
 
   useEffect(() => {
     if (!composites.length) return;
-    const flagshipPair = overlaps.find((pair) => flagshipAddresses.has(pair.a) && flagshipAddresses.has(pair.b));
-    const fallback = overlaps[0];
+    const activePool = visiblePairs.length ? visiblePairs : overlaps;
+    const currentInVisible = pairA && pairB && pairA !== pairB && pairMap.has(pairKey(pairA, pairB));
+    if (currentInVisible) return;
+    const flagshipPair = activePool.find((pair) => flagshipAddresses.has(pair.a) && flagshipAddresses.has(pair.b));
+    const fallback = activePool[0];
     const nextA = flagshipPair?.a ?? fallback?.a ?? composites[0].address;
     const nextB = flagshipPair?.b ?? fallback?.b ?? composites[1]?.address ?? composites[0].address;
-    setPairA((current) => compositeByAddress.has(current) ? current : nextA);
-    setPairB((current) => compositeByAddress.has(current) ? current : nextB);
-  }, [composites, overlaps, flagshipAddresses, compositeByAddress]);
+    setPairA(nextA);
+    setPairB(nextB);
+  }, [composites, visiblePairs, overlaps, flagshipAddresses, pairMap, pairA, pairB]);
 
   useEffect(() => {
     const valid = flagships.map((item) => item.address);
@@ -68,10 +86,11 @@ export function RecipeOverlap({
     });
   }, [flagships]);
 
-  const selectedPair = pairMap.get(pairKey(pairA, pairB)) ?? overlaps.find((pair) => pairKey(pair.a, pair.b) === pairKey(pairA, pairB));
+  const selectedPair = pairMap.get(pairKey(pairA, pairB));
+  const selectedUnfilteredPair = allPairMap.get(pairKey(pairA, pairB));
   const selectedA = compositeByAddress.get(pairA);
   const selectedB = compositeByAddress.get(pairB);
-  const recipeOptions = composites.map((item) => ({ address: item.address, label: item.symbol || shortAddress(item.address) }));
+  const recipeOptions = composites.map((item) => ({ address: item.address, label: displayLabel(item) }));
 
   function toggleCompare(address: string) {
     setCompareMessage("");
@@ -98,8 +117,10 @@ export function RecipeOverlap({
       <article className="card matrix-card">
         <div className="card-head">
           <div>
-            <h2 className="card-title">Recipe Overlap Matrix <Badge tone="good">{composites.length} COMPOSITES</Badge></h2>
-            <p className="card-sub">Cells show shared leg count, joined by lowercase contract address. Click a cell to inspect the pair.</p>
+            <h2 className="card-title">Recipe Overlap Matrix <Badge tone="good">{composites.length} COMPOSITES · {visiblePairs.length} PAIRS</Badge></h2>
+            <p className="card-sub">
+              Core directory legs joined by lowercase contract address (on-chain assets() may also include reward legs for reward-accruing baskets). Click or press Enter on a cell to inspect.
+            </p>
           </div>
           <div className="matrix-controls">
             <label className="switch-label">
@@ -114,29 +135,46 @@ export function RecipeOverlap({
             <thead>
               <tr>
                 <th className="matrix-corner">Composite</th>
-                {composites.map((item) => <th key={item.address} title={`${item.symbol || "unnamed"} · ${shortAddress(item.address)}`}><span>{item.symbol || shortAddress(item.address)}</span></th>)}
+                {composites.map((item) => <th key={item.address} title={`${item.symbol || "unnamed"} · ${shortAddress(item.address)}`}><span>{displayLabel(item)}</span></th>)}
               </tr>
             </thead>
             <tbody>
               {composites.map((row, rowIndex) => (
                 <tr key={row.address}>
-                  <th title={`${row.name || row.symbol} · ${row.address}`}>{row.symbol || shortAddress(row.address)}</th>
+                  <th title={`${row.name || row.symbol} · ${row.address}`}>{displayLabel(row)}</th>
                   {composites.map((col, colIndex) => {
-                    if (rowIndex === colIndex) return <td key={col.address} className="mcell diag" title={`${row.symbol} recipe`}>·</td>;
+                    if (rowIndex === colIndex) return <td key={col.address} className="mcell diag" title={`${displayLabel(row)} recipe`}>·</td>;
                     const pair = allPairMap.get(pairKey(row.address, col.address));
                     const count = pair?.sharedCount ?? 0;
                     const hot = flagshipAddresses.has(row.address) && flagshipAddresses.has(col.address);
                     const dim = minShared === 2 && count === 1;
                     const classes = ["mcell", count === 0 || dim ? "zero" : `heat-${Math.min(5, count)}`, dim ? "dim" : "", hot ? "pair-hot" : ""].filter(Boolean).join(" ");
+                    const weightText = pair
+                      ? (pair.sharedMinWeightBps == null ? "weights unavailable" : `sharedMinWeightBps ${pair.sharedMinWeightBps}`)
+                      : "";
                     const detail = pair
-                      ? `${row.symbol} × ${col.symbol} · ${count} shared leg${count === 1 ? "" : "s"} · sharedMinWeightBps ${pair.sharedMinWeightBps} · ${pair.sharedSymbols.join(", ")}${dim ? " (dimmed by sharedCount ≥ 2)" : ""}`
-                      : `${row.symbol} × ${col.symbol} · no shared legs`;
+                      ? `${displayLabel(row)} × ${displayLabel(col)} · ${count} shared leg${count === 1 ? "" : "s"} · ${weightText} · ${pair.sharedSymbols.join(", ")}${dim ? " (filtered out by sharedCount ≥ 2)" : ""}`
+                      : `${displayLabel(row)} × ${displayLabel(col)} · no shared core legs`;
+                    const selectCell = () => {
+                      if (dim) setMinShared(1);
+                      setPairA(row.address);
+                      setPairB(col.address);
+                    };
                     return (
                       <td
                         key={col.address}
                         className={classes}
                         title={detail}
-                        onClick={() => { setPairA(row.address); setPairB(col.address); }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={detail}
+                        onClick={selectCell}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectCell();
+                          }
+                        }}
                       >
                         {dim ? "·" : count || ""}
                       </td>
@@ -157,21 +195,33 @@ export function RecipeOverlap({
         <div className="pair-selects">
           <label className="sr-only" htmlFor="pairA">First composite</label>
           <select id="pairA" value={pairA} onChange={(event) => setPairA(event.target.value)}>
-            {composites.map((item) => <option key={item.address} value={item.address}>{item.symbol || shortAddress(item.address)}</option>)}
+            {composites.map((item) => <option key={item.address} value={item.address}>{displayLabel(item)}</option>)}
           </select>
           <span>×</span>
           <label className="sr-only" htmlFor="pairB">Second composite</label>
           <select id="pairB" value={pairB} onChange={(event) => setPairB(event.target.value)}>
-            {composites.map((item) => <option key={item.address} value={item.address}>{item.symbol || shortAddress(item.address)}</option>)}
+            {composites.map((item) => <option key={item.address} value={item.address}>{displayLabel(item)}</option>)}
           </select>
         </div>
         <div className="pair-detail">
           {selectedA && selectedB && pairA !== pairB ? (
             <>
-              <span className="big">{selectedA.symbol || shortAddress(selectedA.address)} <span className="muted">×</span> {selectedB.symbol || shortAddress(selectedB.address)}</span>
-              <Badge tone={selectedPair ? "good" : "neutral"}>{selectedPair?.sharedCount ?? 0} SHARED LEG{(selectedPair?.sharedCount ?? 0) === 1 ? "" : "S"}</Badge>
-              {selectedPair ? <Badge tone="neutral">sharedMinWeightBps · {selectedPair.sharedMinWeightBps}</Badge> : null}
-              {selectedPair?.sharedSymbols.length ? selectedPair.sharedSymbols.map((symbol) => <span key={symbol} className="token-chip">{symbol}</span>) : <span className="muted" style={{ fontSize: 11 }}>No token-address intersection at the current filter.</span>}
+              <span className="big">{displayLabel(selectedA)} <span className="muted">×</span> {displayLabel(selectedB)}</span>
+              {selectedPair ? (
+                <>
+                  <Badge tone="good">{selectedPair.sharedCount} SHARED LEG{selectedPair.sharedCount === 1 ? "" : "S"}</Badge>
+                  <Badge tone={selectedPair.hasMissingWeight ? "warn" : "neutral"}>
+                    sharedMinWeightBps · {selectedPair.sharedMinWeightBps == null ? "unavailable" : selectedPair.sharedMinWeightBps}
+                  </Badge>
+                  {selectedPair.sharedSymbols.map((symbol) => <span key={symbol} className="token-chip">{symbol}</span>)}
+                </>
+              ) : selectedUnfilteredPair ? (
+                <span className="muted" style={{ fontSize: 11 }}>
+                  {selectedUnfilteredPair.sharedCount} shared leg ({selectedUnfilteredPair.sharedSymbols.join(", ")}) hidden by sharedCount ≥ {minShared} filter.
+                </span>
+              ) : (
+                <span className="muted" style={{ fontSize: 11 }}>No core-leg contract-address intersection.</span>
+              )}
             </>
           ) : (
             <span className="muted">Choose two different composites to inspect overlap.</span>
@@ -183,8 +233,8 @@ export function RecipeOverlap({
         <article className="card">
           <div className="card-head">
             <div>
-              <h2 className="card-title">Current Recipe Look-Through</h2>
-              <p className="card-sub">Balance × unit price, valued at the snapshot price timestamp.</p>
+              <h2 className="card-title">Aggregate Contract Holdings Look-Through</h2>
+              <p className="card-sub">Total assets held by the composite contract (not per-share value). Exact arithmetic over display-only API prices.</p>
             </div>
             <select value={recipeAddress} onChange={(event) => onRecipeChange(event.target.value)} style={{ maxWidth: 170 }} aria-label="Composite to inspect">
               {recipeOptions.map((item) => <option key={item.address} value={item.address}>{item.label}</option>)}
@@ -198,20 +248,34 @@ export function RecipeOverlap({
             ) : (
               <>
                 <div className="recipe-meta">
-                  <Badge tone={recipe.allPriced ? "good" : "warn"}>{recipe.pricedCount}/{recipe.totalLegs} legs priced</Badge>
+                  <Badge tone={recipe.allPriced ? "good" : "warn"}>
+                    {recipe.trustedValuedCount}/{recipe.totalLegs} trusted valued{recipe.untrustedPricedCount ? ` · ${recipe.untrustedPricedCount} untrusted` : ""}
+                  </Badge>
                   <Badge tone="neutral">asOfBlock · {recipe.asOfBlock?.toLocaleString("en-US") ?? "unavailable"}</Badge>
                   <Badge tone="neutral">usdAt · {formatDateTime(recipe.usdAtMin)} — {formatDateTime(recipe.usdAtMax)}</Badge>
-                  <Badge tone="neutral">look-through · {formatUsd(recipe.lookThroughTotalUsdExact)}</Badge>
+                  <Badge tone="neutral">
+                    trusted holdings · {formatUsd(recipe.trustedTotalUsdExact)}
+                  </Badge>
+                  {recipe.untrustedPricedCount > 0 ? (
+                    <Badge tone="warn">untrusted legs · {formatUsd(recipe.untrustedTotalUsdExact)}</Badge>
+                  ) : null}
+                  {recipe.rewardsInsideCount > 0 ? (
+                    <Badge tone="neutral">rewardsInside · {recipe.rewardsInsideCount} (not double-counted)</Badge>
+                  ) : null}
                 </div>
                 <table className="data-table">
-                  <thead><tr><th>Leg</th><th className="num">Balance</th><th className="num">Price</th><th className="num">Value</th><th>Weight</th></tr></thead>
+                  <thead><tr><th>Leg</th><th className="num">Balance</th><th className="num">Display Price</th><th className="num">Holdings Value</th><th>Weight</th></tr></thead>
                   <tbody>
                     {recipe.legs.map((leg) => {
                       const balance = leg.balanceWei ?? leg.balance;
                       const value = leg.valueUsdExact ?? leg.valueUsd;
                       return (
                         <tr key={leg.address}>
-                          <td><strong>{leg.symbol || shortAddress(leg.address)}</strong><div className="address">{shortAddress(leg.address)}</div></td>
+                          <td>
+                            <strong>{leg.symbol || shortAddress(leg.address)}</strong>
+                            {leg.trusted === false ? <span className="status-badge untrusted" style={{ marginLeft: 6 }}>untrusted</span> : null}
+                            <div className="address">{shortAddress(leg.address)}</div>
+                          </td>
                           <td className="num">{balance == null || leg.decimals == null ? <span className="unavailable">unavailable</span> : formatTokenUnits(balance, leg.decimals, "", { maxFractionDigits: 4, group: true })}</td>
                           <td className="num">{leg.usd == null ? <span className="unavailable">unavailable</span> : formatUsd(leg.usd)}</td>
                           <td className="num"><strong>{value == null ? <span className="unavailable">unavailable</span> : formatUsd(value)}</strong></td>

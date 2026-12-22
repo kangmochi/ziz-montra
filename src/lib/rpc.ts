@@ -10,6 +10,7 @@ import {
 } from "viem";
 import {
   COMPOSITE_ABI,
+  COMPOSITE_FACTORY_ADDRESS,
   COMPOSITE_FACTORY_REGISTRY_KEY,
   ELYSIUM,
   ELYSIUM_CHAIN_ID,
@@ -155,14 +156,15 @@ export async function verifyCompositeOnChain(
     }),
     errors,
   );
+  const referenceFactory = expected ?? COMPOSITE_FACTORY_ADDRESS;
   result.registryFactory = registeredFactory;
   const registeredNonzero = registeredFactory !== null && registeredFactory.toLowerCase() !== zeroAddress;
-  result.registryMatch = registeredNonzero && (expected === null || sameAddress(registeredFactory, expected));
+  result.registryMatch = registeredNonzero && sameAddress(registeredFactory, referenceFactory);
   if (registeredFactory !== null && !registeredNonzero) {
     errors.push("registry compositeFactory returned the zero address");
   }
-  if (expected !== null && registeredFactory !== null && !sameAddress(registeredFactory, expected)) {
-    errors.push(`registry compositeFactory mismatch: ${registeredFactory} != ${expected}`);
+  if (registeredFactory !== null && !sameAddress(registeredFactory, referenceFactory)) {
+    errors.push(`registry compositeFactory mismatch: ${registeredFactory} != ${referenceFactory}`);
   }
 
   // If the registry read failed, an explicitly supplied expected factory can
@@ -226,6 +228,9 @@ export async function verifyCompositeOnChain(
     errors,
   );
   result.previewRedeemOneShare = preview?.map((amount) => amount.toString()) ?? [];
+  if (assets !== null && assets.length === 0) {
+    errors.push("composite assets() returned an empty array");
+  }
   if (assets !== null && preview !== null && assets.length !== preview.length) {
     errors.push(`previewRedeem returned ${preview.length} amounts for ${assets.length} assets`);
   }
@@ -237,6 +242,7 @@ export async function verifyCompositeOnChain(
     result.registryMatch &&
     result.isComposite &&
     assets !== null &&
+    assets.length > 0 &&
     claimMask !== null &&
     preview !== null &&
     result.assets.length === result.previewRedeemOneShare.length &&

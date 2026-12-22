@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, Activity } from "lucide-react";
 import {
   Area,
@@ -39,9 +39,12 @@ function chartPoints(flow: FlowReconciliation) {
     label: formatChartTime(point.t),
     minted: Number(formatWei(point.mintedWei, 18, { maxFractionDigits: 4 })),
     redeemed: -Number(formatWei(point.redeemedWei, 18, { maxFractionDigits: 4 })),
-    supply: Number(formatWei(point.supplyWei, 18, { maxFractionDigits: 4 })),
+    supply: point.supplyObservedWei === null
+      ? null
+      : Number(formatWei(point.supplyObservedWei, 18, { maxFractionDigits: 4 })),
     volumeHype: Number(formatWei(point.volumeHypeWei, 18, { maxFractionDigits: 4 })),
     usd: point.usd,
+    trusted: point.trusted,
     pool: point.pool,
     premiumBps: point.premiumBps,
   }));
@@ -60,6 +63,7 @@ export function FlowPulse({
   onSelect: (address: string) => void;
   flowError: string | null;
 }) {
+  const [trustedNavOnly, setTrustedNavOnly] = useState(true);
   const selected = flagships.find((item) => item.address === selectedAddress) ?? flagships[0];
   const flow = selected ? flows[selected.address] : undefined;
   const flowData = useMemo(() => (flow ? chartPoints(flow) : []), [flow]);
@@ -69,7 +73,9 @@ export function FlowPulse({
     if (!usable.length) return [];
     const timestamps = [...new Set(usable.flatMap((item) => flows[item.address].points.map((point) => point.t)))].sort((a, b) => a - b);
     const firstUsd = new Map(usable.map((item) => {
-      const first = flows[item.address].points.find((point) => point.usd !== null && point.usd !== 0);
+      const first = flows[item.address].points.find((point) =>
+        point.usd !== null && point.usd !== 0 && (!trustedNavOnly || point.trusted === true),
+      );
       return [item.address, first?.usd ?? null] as const;
     }));
     return timestamps.map((t) => {
@@ -77,11 +83,12 @@ export function FlowPulse({
       for (const item of usable) {
         const point = flows[item.address].points.find((candidate) => candidate.t === t);
         const baseline = firstUsd.get(item.address);
-        row[item.address] = point?.usd != null && baseline != null && baseline !== 0 ? point.usd / baseline : null;
+        const allowed = !trustedNavOnly || point?.trusted === true;
+        row[item.address] = allowed && point?.usd != null && baseline != null && baseline !== 0 ? point.usd / baseline : null;
       }
       return row;
     });
-  }, [flagships, flows]);
+  }, [flagships, flows, trustedNavOnly]);
 
   const actualHours = useMemo(() => {
     if (!flow || flow.points.length <= 1) return null;
@@ -145,12 +152,14 @@ export function FlowPulse({
               <h2 className="card-title">Primary Flow Reconciliation</h2>
               <p className="card-sub">Minted above zero · redeemed below zero · supply on right axis</p>
             </div>
-            <Badge tone={flow?.isConsistent ? "good" : "warn"}>
+            <Badge tone={flow?.isTrustedConsistent ? "good" : "warn"}>
               <span className="dot" />
               {flow
-                ? flow.isConsistent
+                ? flow.isTrustedConsistent
                   ? "API bucket consistency · residual 0 shares"
-                  : `residual ${formatWei(flow.residualWei, 18, { maxFractionDigits: 4, group: true })} shares`
+                  : flow.isConsistent
+                    ? `arithmetic residual 0 · ${flow.untrustedBuckets.length} untrusted${flow.supplyForwardFilledCount ? ` · ${flow.supplyForwardFilledCount} imputed` : ""}`
+                    : `residual ${formatWei(flow.residualWei, 18, { maxFractionDigits: 4, group: true })} shares`
                 : "flow unavailable"}
             </Badge>
           </div>
@@ -198,9 +207,24 @@ export function FlowPulse({
           <div className="card-head">
             <div>
               <h2 className="card-title">Flagship Normalized NAV Race</h2>
-              <p className="card-sub">Raw observed USD indexed to 1.0000 · null buckets stay empty</p>
+              <p className="card-sub">
+                {trustedNavOnly
+                  ? "Trusted observed USD only · untrusted & null buckets stay empty"
+                  : "All observed USD including trusted=false buckets · null buckets stay empty"}
+              </p>
             </div>
-            <Badge tone="neutral">NO FORWARD-FILL</Badge>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <label className="switch-label" style={{ minHeight: 30, padding: "0 8px", fontSize: 10 }}>
+                <input
+                  type="checkbox"
+                  checked={trustedNavOnly}
+                  onChange={(event) => setTrustedNavOnly(event.target.checked)}
+                />
+                <span className="switch-track" aria-hidden="true" />
+                <span className="mono">Trusted only</span>
+              </label>
+              <Badge tone="neutral">NO FORWARD-FILL</Badge>
+            </div>
           </div>
           <div className="card-body">
             {navData.length ? (

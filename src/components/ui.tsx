@@ -50,8 +50,9 @@ export function formatChartTime(value: number) {
   const ms = value < 1_000_000_000_000 ? value * 1000 : value;
   return new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Jakarta",
-    month: "short",
     day: "2-digit",
+    month: "short",
+    year: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,

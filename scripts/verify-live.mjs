@@ -57,32 +57,38 @@ if (directory === null) {
   });
 
   for (const card of flagships) {
-    await check(`${card.symbol} live 7d flow reconciliation`, async () => {
-      const flow = await api.fetchFlowReconciliation(card.address, "7d");
-      assert.ok(flow.points.length > 0, "series has no points");
-      assert.equal(flow.range, "7d");
-      assert.equal(flow.residualWei, "0", `residual=${flow.residualWei}`);
-      assert.equal(flow.isConsistent, true);
-      assert.ok(flow.nullPoolBuckets.length <= flow.points.length);
-      assert.ok(flow.untrustedBuckets.length <= flow.points.length);
-      return `points=${flow.points.length}; residual=${flow.residualWei}; nullPool=${flow.nullPoolBuckets.length}`;
-    });
+    for (const range of ["7d", "30d"]) {
+      await check(`${card.symbol} live ${range} flow reconciliation`, async () => {
+        const flow = await api.fetchFlowReconciliation(card.address, range);
+        assert.ok(flow.points.length > 0, "series has no points");
+        assert.equal(flow.range, range);
+        assert.equal(flow.residualWei, "0", `residual=${flow.residualWei}`);
+        assert.equal(flow.isConsistent, true);
+        assert.ok(flow.nullPoolBuckets.length <= flow.points.length);
+        assert.ok(flow.untrustedBuckets.length <= flow.points.length);
+        return `points=${flow.points.length}; residual=${flow.residualWei}; trustedConsistent=${flow.isTrustedConsistent}; untrusted=${flow.untrustedBuckets.length}; nullPool=${flow.nullPoolBuckets.length}`;
+      });
+    }
 
+    let lookThroughLegs = [];
     await check(`${card.symbol} live recipe look-through`, async () => {
       const lookThrough = await api.fetchRecipeLookThrough(card.address);
+      lookThroughLegs = lookThrough.legs.map((leg) => leg.address).sort();
       assert.equal(lookThrough.totalLegs, lookThrough.legs.length);
       assert.ok(lookThrough.totalLegs > 0, "recipe has no legs");
       assert.ok(lookThrough.pricedCount <= lookThrough.totalLegs);
       assert.ok(lookThrough.valuedCount <= lookThrough.pricedCount);
       finiteNumber(lookThrough.lookThroughTotalUsd, "lookThroughTotalUsd");
+      finiteNumber(lookThrough.trustedTotalUsd, "trustedTotalUsd");
       assert.equal(typeof lookThrough.lookThroughTotalUsdExact, "string");
       assert.ok(lookThrough.rewardsInsideCount >= 0);
-      return `legs=${lookThrough.totalLegs}; priced=${lookThrough.pricedCount}/${lookThrough.totalLegs}; totalUsd=${lookThrough.lookThroughTotalUsdExact}`;
+      return `legs=${lookThrough.totalLegs}; trustedValued=${lookThrough.trustedValuedCount}/${lookThrough.totalLegs}; untrusted=${lookThrough.untrustedPricedCount}; totalUsd=${lookThrough.lookThroughTotalUsdExact}`;
     });
 
     await check(`${card.symbol} live supply split`, async () => {
       const split = await api.fetchSupplySplit(card.address);
       assert.ok(split.rows.length > 0, "holders response has no rows");
+      assert.equal(split.hasIndependentTotalSupply, true, "expected independent totalSupply");
       const categorized = BigInt(split.poolWei) + BigInt(split.lockedWei) + BigInt(split.creatorWei) + BigInt(split.walletFloatWei);
       assert.equal(categorized.toString(), split.classifiedSupplyWei);
       assert.equal((BigInt(split.totalSupplyWei) - categorized).toString(), split.unaccountedWei);
@@ -90,7 +96,7 @@ if (directory === null) {
       return `rows=${split.rows.length}; unaccounted=${split.unaccountedWei}; dust=${split.dustCount}`;
     });
 
-    await check(`${card.symbol} direct Elysium 99901 RPC verification`, async () => {
+    await check(`${card.symbol} direct Elysium 99901 RPC verification & API asset match`, async () => {
       const verification = await rpc.verifyCompositeOnChain(
         card.address,
         directory.config.factory ?? undefined,
@@ -102,9 +108,13 @@ if (directory === null) {
       assert.ok(verification.blockNumber !== null);
       assert.ok(verification.assets.length > 0, "assets is empty");
       assert.equal(verification.previewRedeemOneShare.length, verification.assets.length);
+      if (lookThroughLegs.length > 0) {
+        const rpcAssets = [...verification.assets].sort();
+        assert.deepEqual(rpcAssets, lookThroughLegs, "RPC assets() diverged from API recipe addresses");
+      }
       assert.deepEqual(verification.errors, []);
       assert.ok([constants.PRIMARY_RPC, constants.FALLBACK_RPC].includes(verification.rpcUrl));
-      return `block=${verification.blockNumber}; rpc=${verification.rpcUrl}; assets=${verification.assets.length}; claimMask=${verification.claimMask}`;
+      return `block=${verification.blockNumber}; rpc=${verification.rpcUrl}; assets=${verification.assets.length} (API match); claimMask=${verification.claimMask}`;
     });
   }
 

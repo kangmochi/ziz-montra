@@ -18,7 +18,7 @@ export interface ProvenanceManifest {
 export interface CompositeLeg {
   address: string;
   symbol: string;
-  weightBps: number;
+  weightBps: number | null;
   name?: string | null;
   kind?: string | null;
   decimals?: number | null;
@@ -114,6 +114,8 @@ export interface DirectorySnapshot {
 export interface SeriesBucket {
   t: number;
   supplyWei: WeiString;
+  /** Raw observed supply from API without forward-fill; null if missing. */
+  supplyObservedWei: WeiString | null;
   mintedWei: WeiString;
   redeemedWei: WeiString;
   netFlowWei: WeiString;
@@ -146,6 +148,8 @@ export interface FlowReconciliation {
   residualWei: WeiString;
   /** Arithmetic consistency only; it is not a proof of market correctness. */
   isConsistent: boolean;
+  /** True only when arithmetically consistent with zero untrusted/imputed buckets. */
+  isTrustedConsistent: boolean;
   windowHours: number;
   bucketSeconds: number;
   windowVolumeHypeWei: WeiString;
@@ -155,6 +159,8 @@ export interface FlowReconciliation {
   untrustedBuckets: number[];
   points: SeriesBucket[];
   supplyForwardFilledCount: number;
+  nullFlowFieldCount: number;
+  duplicateTimestampCount: number;
   provenance: ProvenanceManifest;
 }
 
@@ -167,9 +173,11 @@ export interface OverlapPair {
   sharedAddresses: string[];
   sharedSymbols: string[];
   sharedCount: number;
-  sharedMinWeightBps: number;
-  /** floor(sum(weightA * weightB) / 10000), expressed in bps. */
-  dotBps: number;
+  /** Null when any shared leg has unavailable weightBps. */
+  sharedMinWeightBps: number | null;
+  /** floor(sum(weightA * weightB) / 10000), expressed in bps; null if weight missing. */
+  dotBps: number | null;
+  hasMissingWeight: boolean;
 }
 
 export interface LookThroughLeg {
@@ -182,6 +190,7 @@ export interface LookThroughLeg {
   weightBps: number | null;
   usd: number | string | null;
   usdAt: number | null;
+  trusted: boolean | null;
   priced: boolean;
   valueUsd: number | null;
   valueUsdExact: UsdString | null;
@@ -192,11 +201,17 @@ export interface RecipeLookThrough {
   address: string;
   pricedCount: number;
   valuedCount: number;
+  trustedValuedCount: number;
+  untrustedPricedCount: number;
   totalLegs: number;
   allPriced: boolean;
-  /** Sum of available leg values; unpriced legs are excluded, not zero-priced. */
+  /** Sum of available valued leg amounts (exact arithmetic over display-only API prices). */
   lookThroughTotalUsd: number;
   lookThroughTotalUsdExact: UsdString;
+  trustedTotalUsd: number;
+  trustedTotalUsdExact: UsdString;
+  untrustedTotalUsd: number;
+  untrustedTotalUsdExact: UsdString;
   asOfBlock: number | null;
   usdAtMin: number | null;
   usdAtMax: number | null;
@@ -232,6 +247,7 @@ export interface SupplySplit {
   dustCount: number;
   dustWei: WeiString;
   totalSupplyWei: WeiString;
+  hasIndependentTotalSupply: boolean;
   classifiedSupplyWei: WeiString;
   unaccountedWei: WeiString;
   rows: SupplySplitRow[];

@@ -174,7 +174,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .rail-row span { color: var(--muted); }
 .rail-row strong { font-family: var(--mono); font-size: 10px; font-weight: 500; text-align: right; }
 .rail-verdict { margin: 14px 0 12px; padding: 12px; border: 1px solid rgba(213,255,95,0.22); border-radius: 9px; background: var(--accent-soft); }
+.rail-verdict.is-warn { border-color: rgba(255,155,122,0.28); background: rgba(255,155,122,0.08); }
 .rail-verdict .eyebrow { color: var(--accent); }
+.rail-verdict.is-warn .eyebrow { color: var(--warning); }
 .rail-verdict strong { display: block; margin-top: 5px; font-family: var(--display); font-size: 19px; letter-spacing: -0.03em; }
 .rail-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .rail-count { padding: 9px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); text-align: center; }
@@ -297,12 +299,12 @@ select:hover, .text-input:hover { border-color: var(--muted); }
 }
 @media (max-width: 980px) {
   .topbar { position: relative; grid-template-columns: auto 1fr; gap: 12px; padding: 12px 20px; }
-  .tabs { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; justify-content: flex-start; }
+  .tabs { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; justify-content: flex-start; max-width: 100%; }
   .tab { flex: 1 0 auto; }
   .chain-stack { justify-self: end; }
   .snapshot-bar { padding: 22px 20px 18px; }
   .app-shell { grid-template-columns: 1fr; padding: 0 20px 40px; }
-  .provenance { position: relative; top: auto; order: -1; }
+  .provenance { position: relative; top: auto; order: 1; }
   .rail-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
   .rail-verdict, .rail-counts, .rail-note, .rpc-box { grid-column: 1 / -1; }
   .chart-grid { grid-template-columns: 1fr; }
@@ -313,8 +315,8 @@ select:hover, .text-input:hover { border-color: var(--muted); }
   .brand-word { font-size: 27px; }
   .chain-stack { font-size: 9px; }
   .preview-chip { display: none; }
-  .tabs { width: 100%; }
-  .tab { flex: 1 1 0; padding: 9px 6px; font-size: 10px; }
+  .tabs { width: 100%; flex-wrap: nowrap; }
+  .tab { flex: 0 0 auto; padding: 8px 10px; font-size: 11px; }
   .snapshot-bar { padding: 18px 14px 14px; }
   .app-shell { padding: 0 14px 32px; gap: 14px; }
   .section-heading { align-items: flex-start; }

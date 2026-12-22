@@ -22,9 +22,9 @@ export function ProvenanceRail({
 }) {
   const provenance = directory.provenance;
   return (
-    <aside className="provenance" aria-label="Persistent provenance and live RPC status">
+    <aside className="provenance" aria-label="Snapshot provenance and live RPC status">
       <div className="rail-head">
-        <strong>Provenance</strong>
+        <strong>Snapshot Provenance</strong>
         <Badge tone={rpc?.ok ? "good" : rpc ? "warn" : "neutral"}>
           <span className="dot" />
           {checkingRpc ? "Checking RPC" : rpc?.ok ? "RPC verified" : rpc ? "RPC issue" : "RPC pending"}
@@ -36,9 +36,17 @@ export function ProvenanceRail({
         <div className="rail-row"><span>As of block</span><strong>{provenance.asOfBlock?.toLocaleString("en-US") ?? "unavailable"}</strong></div>
         <div className="rail-row"><span>Indexer lag</span><strong>{provenance.indexerLagBlocks == null ? "unavailable" : `${provenance.indexerLagBlocks} blocks`}</strong></div>
         <div className="rail-row"><span>Snapshot</span><strong>{provenance.label}</strong></div>
-        <div className="rail-verdict">
+        <div className={`rail-verdict${flow && !flow.isTrustedConsistent ? " is-warn" : ""}`}>
           <span className="eyebrow">Selected flow reconciliation</span>
-          <strong>{flow ? (flow.isConsistent ? "residual 0 shares" : "residual nonzero") : "flow unavailable"}</strong>
+          <strong>
+            {flow
+              ? flow.isTrustedConsistent
+                ? "residual 0 shares"
+                : flow.isConsistent
+                  ? "arithmetic residual 0"
+                  : "residual nonzero"
+              : "flow unavailable"}
+          </strong>
         </div>
         <div className="rail-counts">
           <div className="rail-count"><b>{provenance.nullPoolCount}</b><span>nullPool</span></div>
@@ -47,7 +55,7 @@ export function ProvenanceRail({
         </div>
         {flow ? (
           <p className="rail-note">
-            Selected flow: {flow.nullPoolBuckets.length} null-pool buckets · {flow.untrustedBuckets.length} untrusted buckets
+            Selected flow: {flow.nullPoolBuckets.length} null-pool · {flow.untrustedBuckets.length} untrusted · {flow.supplyForwardFilledCount} imputed supply
           </p>
         ) : null}
         <div className="rpc-box">
@@ -63,7 +71,7 @@ export function ProvenanceRail({
           {rpc && !rpc.ok ? <p>{rpc.errors[0] ?? "No error detail returned"}</p> : null}
           {rpc?.ok ? <p>Registry match, composite recognition, assets, claim mask, and preview redeem checked read-only.</p> : null}
         </div>
-        <p className="rail-note">API fields and RPC checks come from a mixed snapshot. Missing observations stay missing; charts never forward-fill null values.</p>
+        <p className="rail-note">API fields and RPC checks come from a mixed snapshot (not persisted across reloads). Observed NAV and supply charts never forward-fill null values.</p>
       </div>
       <div className="rail-foot">LIVE DATA · READ-ONLY · NO WALLET CONNECTION</div>
     </aside>

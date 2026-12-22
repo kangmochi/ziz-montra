@@ -2,23 +2,25 @@
 
 Read-only analytics & flow reconciliation dashboard untuk **Montra Holidays Track 03: Composites** pada jaringan **Elysium (Chain ID `99901`)**.
 
-Ziz menjawab tiga pertanyaan inti yang belum dijawab oleh explorer maupun router yang sudah ada:
-1. **Primary Flow Reconciliation (`Flow & Pulse`)**: Apakah total `minted - redeemed` per bucket cocok secara exact dengan perubahan `supply` (`residual = 0`) dibandingkan volume secondary `volumeHype`?
-2. **Address-Joined Recipe Overlap & Look-Through (`Recipe & Overlap`)**: Underlying mana yang benar-benar beririsan lintas 51+ composite berdasarkan alamat kontrak lowercase (default filter `sharedCount ≥ 2`), berapa nilai look-through per leg, dan bagaimana perbandingan 2–4 flagship side-by-side?
-3. **Pool Liquidity vs Circulating Float (`Markets & Supply`)**: Berapa persen supply flagship yang sebenarnya duduk di Uniswap v4 pools (`95.9%–98.75%`) dibanding `Locked / Dead`, `Creator`, dan `Wallet Float`, dilengkapi direktori penuh & read-only Wallet Exposure Lookup.
+Live deployment: **https://ziz-montra.vercel.app**
 
-Seluruh halaman dilengkapi **Persistent Provenance & Live RPC Rail** (`API mixed snapshot` + verifikasi read-only langsung ke Elysium `99901` RPC).
+Ziz berfokus pada tiga sudut analitik lintas-composite dengan transparansi kualitas data penuh:
+1. **Feed Flow Reconciliation & NAV Race (`Flow & Pulse`)**: Memeriksa identitas akuntansi feed (`Σ(minted - redeemed) - Δsupply = residual`) pada jendela `30d` (bucket 4 jam) secara terpisah dari volume secondary (`volumeHype`), dengan toggle **Trusted only** pada NAV Race agar bucket `trusted=false` tidak tampil seperti observasi trusted.
+2. **Address-Joined Recipe Overlap & Aggregate Holdings Look-Through (`Recipe & Overlap`)**: Matriks irisan **core directory legs (`legs[]`)** lintas 51+ composite berdasarkan alamat kontrak lowercase (default filter `sharedCount ≥ 2`, disambiguasi simbol duplikat), dilengkapi **Aggregate Contract Holdings Look-Through** (aritmetika rasional exact atas harga API *display-only*, memisahkan leg `trusted` vs `untrusted`, tanpa double-count `rewardsInside`) dan perbandingan 2–4 flagship side-by-side.
+3. **Pool vs Other Holders Supply Split (`Markets & Supply`)**: Memisahkan distribusi supply antara Uniswap v4 pools (sekitar ~96%–99% pada snapshot 22 Des 2026), `Locked / Dead`, `Creator`, dan `Other holders` (sesuai label API Montra), menampilkan `unaccountedWei` dan strict dust (`< 0.001 share`), direktori penuh, serta read-only Wallet Exposure Lookup (`Held now` vs `Created`).
+
+Setiap tampilan disertai **Snapshot Provenance & Live RPC Rail** (`API mixed snapshot`, tidak dipersist antar-reload) plus verifikasi read-only langsung ke Elysium `99901` RPC.
 
 ## Verification evidence
 
-Hasil verifikasi di workspace ini (live data dapat berubah, jalankan ulang sebelum dipakai sebagai bukti baru):
+Hasil verifikasi pada snapshot 22 Desember 2026 (live data dapat berubah; jalankan ulang sebelum dipakai sebagai bukti baru):
 
 | Command | Result |
 |---|---|
 | `npm run typecheck` | **PASS — 0 error** |
-| `npm test` | **PASS — 12/12 regression groups** |
+| `npm test` | **PASS — 13/13 regression groups** |
 | `npm run build` | **PASS — Next.js 15 production build** |
-| `npm run verify:live` | **PASS — 19/19 checks**, termasuk direct read-only RPC untuk empat flagship dinamis |
+| `npm run verify:live` | **PASS — 23/23 checks**, mencakup flow `7d` & `30d` plus direct read-only RPC & kecocokan `assets()` API vs on-chain untuk 4 flagship |
 | `npm audit` | **PASS — 0 known vulnerabilities** (info/low/moderate/high/critical) |
 
 Live run terakhir memilih `BEDROCK`, `MEGACAP`, `COMPUTE`, dan `ELON` dari eligibility config, bukan dari daftar address yang di-hardcode. RPC yang diverifikasi adalah registry, factory, `assets()`, `claimMask()`, dan `previewRedeem(1e18)` pada Elysium `99901`. Ini adalah verifikasi data/read-only, **bukan audit keamanan smart contract**, bukti transaksi write, atau jaminan harga.
@@ -192,14 +194,16 @@ npm run dev
 
 `npm run verify:live` membutuhkan akses internet ke API dan RPC publik. Script memilih empat flagship eligible terbaru, memeriksa flow/recipe/supply mereka, overlap directory, wallet exposure, dan direct RPC untuk setiap flagship. Kegagalan network, mismatch registry, residual non-zero, atau response malformed membuat exit code non-zero; script tidak mengubah data agar terlihat lulus.
 
-## Anti-duplication note — Sentinel / Famulus / Ping / Twelve Days
+## Anti-duplication & Scope Boundaries
 
-Ziz tidak mengklaim atau menggantikan karya **Montra Sentinel, Famulus Composite Watch, Ping, atau The Twelve Days**. Ziz sengaja tidak memuat quote comparator v4 vs Zap, `safeHarvest`/`skipMask` rescue, tabel grading keamanan `SAFE`/`FAKE`/`STRANDED`, backtest `1/σ` risk-parity, drift alert bot, maupun transaksi/wallet connection. Fokus Ziz adalah rekonsiliasi flow primary vs volume secondary, matriks overlap resep berbasis alamat kontrak, look-through aset saat ini, dan pemisahan pool supply versus wallet float dengan provenance penuh.
+Ziz adalah proyek analitik read-only independen yang berfokus pada **overlap graph berbasis alamat kontrak**, **rekonsiliasi identitas flow feed**, dan **audit provenance snapshot**. Ziz sengaja tidak memuat fitur eksekusi transaksi, wallet connection, quote comparator, harvesting/rescue router, alert bot, maupun klaim PnL/APY.
 
 ## Limits
 
-- API publik adalah input untrusted dan mixed-time snapshot; null/untrusted/stale flags tetap ditampilkan UI dan tidak pernah di-forward-fill pada chart.
-- Look-through tidak memberi harga pada leg unpriced dan tidak menjamin nilai realisasi redeem setelah slippage/fee.
-- Holder response dapat tidak lengkap; periksa `unaccountedWei` sebelum menafsirkan persen sebagai seluruh supply.
-- Public RPC dapat rate-limit; fallback mengurangi kegagalan transport tetapi tidak membuat data menjadi atomic atau menjamin availability.
-- Ziz adalah aplikasi analitik read-only (tidak ada smart contract custom, tidak ada wallet connect, dan tidak mengeksekusi transaksi write).
+- API publik adalah input untrusted dan mixed-time snapshot; harga USD dari API bersifat *display-only* dan bukan oracle on-chain.
+- Matriks overlap menggunakan **core directory legs (`legs[]`)** dari endpoint directory; untuk composite yang mengakruasi reward (17/51 pada snapshot), `assets()` on-chain dapat memuat leg reward tambahan (lihat Aggregate Holdings Look-Through untuk daftar `recipe` penuh).
+- Observed NAV & supply chart tidak melakukan forward-fill atas bucket `null`; imputasi accounting (jika ada) ditandai terpisah dan menurunkan status badge menjadi warning.
+- Look-through memisahkan leg `trusted` vs `untrusted`, mengecualikan leg unpriced, dan menampilkan nilai **aggregate holdings kontrak** (bukan nilai per share).
+- Kategori `Other holders` merujuk pada holder tanpa label `pool`/`locked`/`creator` di API Montra dan dapat mencakup EOA, smart contract, maupun composite lain.
+- Snapshot Provenance hanya berlaku untuk snapshot sesi saat ini (tidak disimpan di database atau `localStorage`).
+- Public RPC dapat rate-limit; fallback mengurangi kegagalan transport tetapi tidak membuat data API + RPC menjadi atomic pada satu block.
